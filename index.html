@@ -692,7 +692,7 @@ function render(){
   if (tab==='so') v.innerHTML = `<div style="display:flex;flex-direction:column;gap:12px">${stripHTML()}${ledgerHTML()}</div>`;
   else if (tab==='th') v.innerHTML = thHTML(m);
   else v.innerHTML = reportHTML();
-  if (tab==='th'){ renderNews(); bindBudget(m); }
+  if (tab==='th'){ renderNews(); bindBudget(m); bindBackup(); }
   bindView();
   v.querySelectorAll('[data-goto]').forEach(x=>x.onclick=()=>{ state.tab=x.dataset.goto; state.month=monthOf(todayStr()); render(); window.scrollTo({top:0}); });
   if (state.mode==='local' || state.settingsLoaded) alertOnOpen();
@@ -703,9 +703,39 @@ function thHTML(m){
     if (state.editingBudget || (!budgetFor(m) && m===monthOf(todayStr()))) top=budgetSetupHTML(m);
     else top=riskHTML(m);
   }
-  if (!data().length) return `<div style="display:flex;flex-direction:column;gap:12px">${top}<div id="newsHost"></div></div>`;
+  if (!data().length) return `<div style="display:flex;flex-direction:column;gap:12px">${top}<div id="newsHost"></div>${backupHTML()}</div>`;
   const items=monthItems(m), prev=monthItems(shiftMonth(m,-1));
-  return `<div style="display:flex;flex-direction:column;gap:12px">${top}${summaryHTML(items,prev,m)}<div id="newsHost"></div>${calendarHTML(m,selDay())}</div>`;
+  return `<div style="display:flex;flex-direction:column;gap:12px">${top}${summaryHTML(items,prev,m)}<div id="newsHost"></div>${calendarHTML(m,selDay())}${backupHTML()}</div>`;
+}
+/* ---------- Sao lưu & khôi phục (chỉ ở bản chạy ngoài Claude) ---------- */
+function backupHTML(){
+  if (state.mode!=='local' || state.demo) return '';
+  return sec('backup','Sao lưu dữ liệu',`${state.expenses.length} khoản trên trình duyệt này`,
+    `<p class="small muted" style="margin:0">Xuất file để cất giữ hoặc chuyển sang máy khác. Nhập file sao lưu sẽ gộp vào sổ hiện có, khoản nào đã có thì không bị nhân đôi.</p>
+     <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn primary" id="bkExport">Xuất file sao lưu</button>
+     <label class="btn" style="cursor:pointer">Nhập file sao lưu<input type="file" id="bkImport" accept=".json,application/json" hidden></label></div>`,false);
+}
+function bindBackup(){
+  if ($('bkExport')) $('bkExport').onclick=()=>{
+    const out={app:'so-chi-tieu',version:1,exportedAt:new Date().toISOString(),budgets:state.budgets,expenses:state.expenses};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(out,null,1)],{type:'application/json'}));
+    const a=document.createElement('a'); a.href=url; a.download=`so-chi-tieu-sao-luu-${todayStr()}.json`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),2000); toast('Đã xuất file sao lưu');
+  };
+  if ($('bkImport')) $('bkImport').onchange=async ev=>{
+    const f=ev.target.files&&ev.target.files[0]; if(!f) return;
+    try{
+      const d=JSON.parse(await f.text());
+      const list=Array.isArray(d.expenses)?d.expenses:[];
+      const ok=list.filter(e=>e&&e.id&&Number(e.amount)>0&&/^\d{4}-\d{2}-\d{2}$/.test(String(e.date)));
+      if(!ok.length && !d.budgets){ toast('File này không phải file sao lưu của Sổ Chi Tiêu'); return; }
+      const have=new Set(state.expenses.map(e=>e.id)); let n=0;
+      for(const e of ok){ if(have.has(e.id)) continue; state.expenses.push({id:String(e.id),amount:Math.round(Number(e.amount)),note:String(e.note||'Chi tiêu'),cat:CAT[e.cat]?e.cat:'khac',date:e.date,month:e.date.slice(0,7),createdAt:e.createdAt||new Date().toISOString()}); n++; }
+      if (d.budgets && typeof d.budgets==='object') for(const [k,v] of Object.entries(d.budgets)){ if(/^\d{4}-\d{2}$/.test(k) && Number(v)>0 && !state.budgets[k]) state.budgets[k]=Number(v); }
+      store.saveLocal(); toast(n?`Đã nhập ${n} khoản chi từ file sao lưu`:'Các khoản trong file đã có sẵn trong sổ');
+    }catch(err){ toast('Không đọc được file. Hãy chọn đúng file .json đã xuất từ Sổ Chi Tiêu.'); }
+    ev.target.value='';
+  };
 }
 function bindBudget(m){
   if ($('editBudget')) $('editBudget').onclick=()=>{ if(state.demo){ toast('Đang ở dữ liệu mẫu — thoát để đặt ngân sách thật'); return; } state.editingBudget=true; render(); $('budgetIn').focus(); };
@@ -720,11 +750,12 @@ function emptyHTML(){
   return `<div class="empty"><h2>Sổ đang trống</h2>
   <p>Gõ khoản chi vào ô phía trên rồi bấm <b>+</b>. Ứng dụng tự đọc số tiền và xếp nhóm.</p>
   <div class="examples">${['phở bò 45k','grab đi làm 32k','tiền điện 650k','cafe 35k; bánh mì 20k'].map(x=>`<button type="button" class="chip" data-ex="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-  <button type="button" class="btn" id="tryDemo">Xem thử với dữ liệu mẫu</button></div>`;
+  <button type="button" class="btn" id="tryDemo">Xem thử với dữ liệu mẫu</button>${state.mode==='local'?`<button type="button" class="btn ghost" id="goBackup">Có file sao lưu? Nhập vào đây</button>`:''}</div>`;
 }
 function bindEmpty(){
   document.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{ $('q').value=b.dataset.ex; renderPreview(); $('q').focus(); });
   $('tryDemo').onclick=()=>{ state.demo=true; render(); };
+  if ($('goBackup')) $('goBackup').onclick=()=>{ state.tab='th'; state.open.backup=true; render(); setTimeout(()=>{ const b=document.querySelector('[data-sec=backup]'); if(b) b.scrollIntoView({behavior:'smooth',block:'center'}); },50); };
 }
 
 function monthItems(m){ return data().filter(e=>e.date && monthOf(e.date)===m); }

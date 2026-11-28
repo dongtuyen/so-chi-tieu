@@ -15,6 +15,8 @@
 
 Khi mở từ GitHub Pages hoặc file trên máy, dữ liệu lưu trong `localStorage` của trình duyệt — không gửi đi đâu. Đổi trình duyệt/thiết bị hoặc xóa dữ liệu trang web sẽ mất sổ.
 
+**Sao lưu:** vào tab **Tổng hợp → Sao lưu dữ liệu** để xuất file `.json` hoặc nhập lại file sao lưu (gộp vào sổ hiện có, không nhân đôi). Nên xuất file định kỳ để không mất dữ liệu.
+
 Phiên bản chạy trong Claude (artifact) còn có đồng bộ giữa các thiết bị và nút "Phân tích cùng Claude"; hai tính năng này không có khi chạy ngoài Claude.
 
 ## Chạy
